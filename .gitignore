@@ -1,0 +1,13 @@
+# n8n runtime data, credentials, encryption keys, and logs
+n8n/config
+n8n/database.sqlite
+n8n/database.sqlite-shm
+n8n/database.sqlite-wal
+n8n/*.log
+n8n/storage/
+n8n/nodes/node_modules/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/

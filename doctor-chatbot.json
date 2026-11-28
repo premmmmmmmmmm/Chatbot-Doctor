@@ -1,0 +1,559 @@
+{
+  "name": "WhatsApp Doctor Appointment Chatbot (Twilio)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-doctor-bot",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Twilio Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        240
+      ],
+      "webhookId": "whatsapp-doctor-bot"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-body-not-empty",
+              "leftValue": "={{ $json.body.Body }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Filter Text Messages",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-phone",
+              "name": "phone",
+              "value": "={{ $json.body.From }}",
+              "type": "string"
+            },
+            {
+              "id": "field-message",
+              "name": "message",
+              "value": "={{ ($json.body.Body || '').trim() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Edit Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sessions"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "phone",
+              "lookupValue": "={{ $('Edit Fields').item.json.phone }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Get Session",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        220
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Appointments"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "phone",
+              "lookupValue": "={{ $('Edit Fields').item.json.phone }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Get Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        220
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const { phone, message } = $('Edit Fields').first().json;\nconst msg = (message || '').trim();\nconst lower = msg.toLowerCase();\n\nconst session = $('Get Session').first().json || {};\nconst appointments = $('Get Appointments').all()\n  .map(i => i.json)\n  .filter(a => a.booking_id && a.status === 'Confirmed');\n\nconst DOCTORS = {\n  '1': 'Dr. Sharma (General Physician)',\n  '2': 'Dr. Mehta (Dermatologist)',\n  '3': 'Dr. Rao (Cardiologist)',\n};\n\nconst SLOTS = {\n  '1': '28 Nov, 10 AM',\n  '2': '29 Nov, 12 PM',\n  '3': '30 Nov, 4 PM',\n};\n\nconst MAIN_MENU =\n  `*Main Menu*\\n` +\n  `1. Book Appointment\\n` +\n  `2. View Appointment\\n` +\n  `3. Cancel Appointment\\n` +\n  `4. Customer Support\\n\\n` +\n  `Reply with a number (1-4).`;\n\nlet step = session.step || 'NEW';\nlet doctor = session.doctor || '';\nlet date_time = session.date_time || '';\nlet name = session.name || '';\nlet age = session.age || '';\nlet reason = session.reason || '';\n\nlet replyText = '';\nlet action = 'SAVE_SESSION';\nlet booking_id = '';\n\nif (['hi', 'hello', 'hey', 'menu', '0', 'start'].includes(lower) || step === 'NEW') {\n  step = 'MENU';\n  doctor = '';\n  date_time = '';\n  name = '';\n  age = '';\n  reason = '';\n  replyText = `Welcome to City Clinic!\\n\\n` + MAIN_MENU;\n} else if (step === 'MENU') {\n  if (msg === '1') {\n    step = 'CHOOSE_DOCTOR';\n    replyText =\n      `*1. Choose Doctor*\\n` +\n      `1. Dr. Sharma (General Physician)\\n` +\n      `2. Dr. Mehta (Dermatologist)\\n` +\n      `3. Dr. Rao (Cardiologist)\\n\\n` +\n      `Reply with 1, 2, or 3 (or 0 for Main Menu).`;\n  } else if (msg === '2') {\n    if (appointments.length === 0) {\n      replyText = `You have no active appointments.\\n\\n` + MAIN_MENU;\n    } else {\n      const list = appointments\n        .map(a => `• *${a.booking_id}*: ${a.doctor}, ${a.date_time} (${a.name})`)\n        .join('\\n');\n      replyText = `*Your Appointments:*\\n${list}\\n\\nReply *0* for Main Menu.`;\n    }\n  } else if (msg === '3') {\n    if (appointments.length === 0) {\n      replyText = `You have no active appointments to cancel.\\n\\n` + MAIN_MENU;\n    } else {\n      step = 'CANCEL_ID';\n      const list = appointments\n        .map(a => `• *${a.booking_id}* - ${a.doctor}, ${a.date_time}`)\n        .join('\\n');\n      replyText = `Which appointment would you like to cancel?\\n${list}\\n\\nReply with the Booking ID (e.g. AP101).`;\n    }\n  } else if (msg === '4') {\n    replyText =\n      `*Customer Support*\\n` +\n      `Call: +91-98765-43210\\n` +\n      `Hours: 9 AM - 7 PM\\n\\n` +\n      `Reply *0* for Main Menu.`;\n  } else {\n    replyText = `Please reply with 1, 2, 3, or 4.\\n\\n` + MAIN_MENU;\n  }\n} else if (step === 'CHOOSE_DOCTOR') {\n  if (DOCTORS[msg]) {\n    doctor = DOCTORS[msg];\n    step = 'CHOOSE_SLOT';\n    replyText =\n      `Selected: *${doctor}*\\n\\n` +\n      `*2. Choose Date & Time*\\n` +\n      `1. 28 Nov, 10 AM\\n` +\n      `2. 29 Nov, 12 PM\\n` +\n      `3. 30 Nov, 4 PM\\n\\n` +\n      `Reply with 1, 2, or 3.`;\n  } else {\n    replyText = `Invalid choice. Please reply with 1, 2, or 3 (or 0 for Main Menu).`;\n  }\n} else if (step === 'CHOOSE_SLOT') {\n  if (SLOTS[msg]) {\n    date_time = SLOTS[msg];\n    step = 'ENTER_NAME';\n    replyText = `Selected: *${date_time}*\\n\\n*3. Enter Details*\\nPlease enter your *Full Name*:`;\n  } else {\n    replyText = `Invalid choice. Please reply with 1, 2, or 3 (or 0 for Main Menu).`;\n  }\n} else if (step === 'ENTER_NAME') {\n  name = msg;\n  step = 'ENTER_AGE';\n  replyText = `Thanks, ${name}! Please enter your *Age*:`;\n} else if (step === 'ENTER_AGE') {\n  age = msg;\n  step = 'ENTER_REASON';\n  replyText = `Got it. Briefly, what is the *Reason* for your visit?`;\n} else if (step === 'ENTER_REASON') {\n  reason = msg;\n  booking_id = 'AP' + Math.floor(100 + Math.random() * 900);\n  action = 'CREATE_APPOINTMENT';\n  step = 'MENU';\n  replyText =\n    `Your appointment is confirmed! Booking ID: ${booking_id}, ${doctor}, ${date_time}\\n\\n` +\n    `Reply *0* anytime for Main Menu.`;\n} else if (step === 'CANCEL_ID') {\n  const match = appointments.find(a => a.booking_id.toUpperCase() === msg.toUpperCase());\n  if (match) {\n    booking_id = match.booking_id;\n    action = 'CANCEL_APPOINTMENT';\n    step = 'MENU';\n    replyText = `Appointment *${booking_id}* (${match.doctor}, ${match.date_time}) has been cancelled.\\n\\nReply *0* for Main Menu.`;\n  } else {\n    replyText = `Booking ID \"${msg}\" not found. Please check and reply with the exact ID (or 0 for Main Menu).`;\n  }\n}\n\nconst escaped = replyText\n  .replace(/&/g, '&amp;')\n  .replace(/</g, '&lt;')\n  .replace(/>/g, '&gt;');\n\nconst twiml = `<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Message>${escaped}</Message></Response>`;\n\nreturn [{\n  json: {\n    phone,\n    step,\n    doctor,\n    date_time,\n    name,\n    age,\n    reason,\n    booking_id,\n    action,\n    replyText,\n    twiml\n  }\n}];"
+      },
+      "id": "b1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Bot Brain",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sessions"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $json.phone }}",
+            "step": "={{ $json.step }}",
+            "doctor": "={{ $json.doctor }}",
+            "date_time": "={{ $json.date_time }}",
+            "name": "={{ $json.name }}",
+            "age": "={{ $json.age }}",
+            "reason": "={{ $json.reason }}"
+          },
+          "matchingColumns": [
+            "phone"
+          ],
+          "schema": [
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "step",
+              "displayName": "step",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "doctor",
+              "displayName": "doctor",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "date_time",
+              "displayName": "date_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "age",
+              "displayName": "age",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Save Session",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Bot Brain').item.json.action }}",
+                    "rightValue": "CREATE_APPOINTMENT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Create"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Bot Brain').item.json.action }}",
+                    "rightValue": "CANCEL_APPOINTMENT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Cancel"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "b1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Check Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1540,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "booking_id": "={{ $('Bot Brain').item.json.booking_id }}",
+            "phone": "={{ $('Bot Brain').item.json.phone }}",
+            "doctor": "={{ $('Bot Brain').item.json.doctor }}",
+            "date_time": "={{ $('Bot Brain').item.json.date_time }}",
+            "name": "={{ $('Bot Brain').item.json.name }}",
+            "age": "={{ $('Bot Brain').item.json.age }}",
+            "reason": "={{ $('Bot Brain').item.json.reason }}",
+            "status": "Confirmed"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Create Appointment",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1780,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Appointments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "booking_id": "={{ $('Bot Brain').item.json.booking_id }}",
+            "status": "Cancelled"
+          },
+          "matchingColumns": [
+            "booking_id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Cancel Appointment",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1780,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $('Bot Brain').item.json.twiml }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/xml"
+              }
+            ]
+          }
+        }
+      },
+      "id": "b1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Respond to Twilio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2040,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Twilio Webhook": {
+      "main": [
+        [
+          {
+            "node": "Filter Text Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Text Messages": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Get Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Session": {
+      "main": [
+        [
+          {
+            "node": "Get Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Appointments": {
+      "main": [
+        [
+          {
+            "node": "Bot Brain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bot Brain": {
+      "main": [
+        [
+          {
+            "node": "Save Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Session": {
+      "main": [
+        [
+          {
+            "node": "Check Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Action": {
+      "main": [
+        [
+          {
+            "node": "Create Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cancel Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond to Twilio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Appointment": {
+      "main": [
+        [
+          {
+            "node": "Respond to Twilio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cancel Appointment": {
+      "main": [
+        [
+          {
+            "node": "Respond to Twilio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
